@@ -6,8 +6,8 @@
 
 velocity_limits:
   linear_x:
-    max: 0.5      # m/s — hard ceiling
-    min: -0.5
+    max: 0.22     # m/s — hard ceiling (TurtleBot3 Burger spec max translational velocity)
+    min: -0.22
   angular_z:
     max: 1.0      # rad/s
     min: -1.0

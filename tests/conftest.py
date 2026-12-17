@@ -20,7 +20,7 @@ if MCP_DIR not in sys.path:
 # redirected to a temp file so tests never write to the repo's logs/commands.log.
 _TEST_SAFETY_CONFIG = {
     "velocity_limits": {
-        "linear_x": {"max": 0.5, "min": -0.5},
+        "linear_x": {"max": 0.22, "min": -0.22},
         "angular_z": {"max": 1.0, "min": -1.0},
     },
     "confirmation_required": ["/robot/emergency_stop"],

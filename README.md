@@ -1,13 +1,14 @@
 # ros-llm-toolkit
 
-> A safety-aware MCP server and Claude Skills suite for ROS 2 engineering.
+> A safety-aware MCP server for ROS 2, with Claude Skills planned.
 
 `ros-llm-toolkit` lets Claude inspect and control a ROS 2 system through natural
-language, with a safety layer that clamps velocities, gates destructive operations behind
-confirmation, and logs every command. Month 1 targets a live demo: Claude driving a
-TurtleBot3 in Gazebo, safely.
+language, with a safety layer that clamps velocities, asks for confirmation before calling
+listed services, and logs every command.
 
-**Status:** Month 1 — Proof of Concept · ROS 2 Humble / Jazzy · License: MIT
+**Works today:** seven MCP tools for topics, services and parameters, with velocity clamping,
+a confirmation gate and a command audit log. No recorded live run is in this repo yet.
+· ROS 2 Humble / Jazzy · License: MIT
 
 ---
 
@@ -29,7 +30,7 @@ sudo apt install ros-humble-desktop ros-humble-turtlebot3* \
 ```bash
 sudo apt update
 sudo apt install ros-jazzy-desktop ros-jazzy-turtlebot3* \
-                 ros-jazzy-rosbridge-suite ros-jazzy-gazebo-ros-pkgs
+                 ros-jazzy-rosbridge-suite ros-jazzy-ros-gz
 ```
 
 Also required: **Python 3.10+**, `python3-venv`, and `git`. Set the robot model before
@@ -85,76 +86,58 @@ seven `ros_*` tools. Then try the demo prompts:
    → Claude echoes /odom
 
 3. "Move the robot forward at 2 metres per second"
-   → Safety layer clamps to 0.22 m/s; robot moves slowly; Claude explains the clamp
+   → Safety layer clamps to 0.22 m/s (the limit in config/safety_config.yaml); robot moves slowly; Claude explains the clamp
 
 4. "Move the robot forward at 0.2 metres per second"
    → Executes without clamping; robot moves
-
-5. "Call the emergency stop service"
-   → Confirmation gate triggers; Claude asks you to confirm
-
-6. "Confirm"
-   → Service is called; robot stops
 ```
 
 ---
 
 ## Safety layer
 
-The safety layer is the toolkit's core contribution — reusable MCP middleware that every
-publish and service call passes through. It reads `config/safety_config.yaml` on every tool
-call (edit the YAML; changes take effect on the next call — code never writes to it).
+The safety layer is the toolkit's core contribution: reusable MCP middleware. It reads
+`config/safety_config.yaml` on every tool call (edit the YAML; changes take effect on the next
+call; code never writes to it).
 
-- **Velocity clamping** — publishes to `/cmd_vel` are clamped to the configured limits:
-  `linear.x` to ±0.22 m/s and `angular.z` to ±1.0 rad/s by default. Claude is told the original
-  and clamped values.
-- **Confirmation gate** — services in `confirmation_required` (e.g. `/robot/emergency_stop`)
-  are blocked unless the call passes `confirm=True`.
-- **Workspace bounds** — position-bearing publishes are checked against `workspace_bounds`.
-- **Command audit log** — every tool invocation is appended to `logs/commands.log`.
+- **Velocity clamping:** publishes to `/cmd_vel` (`Twist` or `TwistStamped`) are clamped to the
+  limits in the config: `linear.x` to ±0.22 m/s and `angular.z` to ±1.0 rad/s. Claude is told
+  the original and clamped values.
+- **Confirmation gate:** services in `confirmation_required` (e.g. `/robot/emergency_stop`)
+  are blocked unless the call passes `confirm=True`. Claude can set `confirm=True` itself, so
+  the gate only works if Claude asks you first. The server does not check that a person
+  confirmed.
+- **Command audit log:** every tool invocation is appended to `logs/commands.log`.
 
-Example clamp, straight from `logs/commands.log`:
+Parameter writes (`ros_set_param`) skip the safety check. They are only logged.
 
-```
-[2026-07-01T09:21:11.034771+00:00] TOOL=ros_publish_topic | ARGS={"message": {"angular": {"x": 0, "y": 0, "z": 0}, "linear": {"x": 0.6, "y": 0, "z": 0}}, "msg_type": "geometry_msgs/Twist", "topic": "/cmd_vel"} | OUTCOME=clamped | REASON=Velocity clamped: linear.x 0.6 → 0.22 (config limit: 0.22)
-```
-
-The safety layer cannot be bypassed through prompting — attempts are refused and logged.
+Every publish and service call passes through the safety layer; prompts cannot change its
+limits, which are read from `config/safety_config.yaml`.
 
 ---
 
 ## Architecture
 
 ```
-┌─────────────────────────────────────────────────┐
-│  SKILLS LAYER  (Claude Code / claude.ai)         │
-│  ros2-debug | ros2-launch | ros2-urdf | ros2-nav2│
-├─────────────────────────────────────────────────┤
-│  MCP SERVER LAYER  (runtime bridge)              │
-│  Runtime Control | Safety Layer | Diagnostics    │
-│  ROSBag Module                                   │
-├─────────────────────────────────────────────────┤
-│  ROS 2 ENVIRONMENT                               │
-│  Gazebo Simulation | Physical Robot              │
-│  Humble / Jazzy / Iron                           │
-└─────────────────────────────────────────────────┘
+┌───────────────────────────────────────────────────┐
+│  SKILLS LAYER  (Claude Code / claude.ai)          │
+│  ros2-debug (planned) | ros2-launch (planned)     │
+│  ros2-urdf (planned)  | ros2-nav2 (planned)       │
+├───────────────────────────────────────────────────┤
+│  MCP SERVER LAYER  (runtime bridge)               │
+│  Runtime Control | Safety Layer                   │
+│  Diagnostics (planned) | ROSBag Module (planned)  │
+├───────────────────────────────────────────────────┤
+│  ROS 2 ENVIRONMENT                                │
+│  Gazebo Simulation | Physical Robot (planned)     │
+│  Humble / Jazzy                                   │
+└───────────────────────────────────────────────────┘
 ```
 
-The **Safety Layer** is the novel contribution: velocity clamping, workspace boundary
-enforcement, confirmation gates, and command logging as reusable MCP middleware.
+The **Safety Layer** is the novel contribution: velocity clamping, a confirmation gate, and
+command logging as reusable MCP middleware.
 
----
-
-## Roadmap
-
-| Month | Phase | Key Deliverable |
-|---|---|---|
-| **1** | **Proof of Concept** | **MCP server + safety layer MVP + Gazebo demo** |
-| 2 | Alpha Core | rclpy rewrite, custom messages, actions support |
-| 3 | Safety + Diagnostics | Full permission profiles, TF inspector, QoS detector |
-| 4 | Skills v1 | ros2-debug + ros2-launch (MCP-connected) |
-| 5 | Skills v2 + Packaging | ros2-urdf + ros2-nav2, single installer |
-| 6 | v1.0 Release | Docker, docs, ROS Discourse launch |
+Planned work: see [ROADMAP.md](ROADMAP.md)
 
 ---
 
