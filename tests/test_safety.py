@@ -26,7 +26,7 @@ def _assert_contract(result: dict) -> None:
 def test_middleware_clamps_linear_x_over_limit(safety_config_path):
     mw = SafetyMiddleware(config_path=safety_config_path)
     safe, event = mw.apply("/cmd_vel", {"linear": {"x": 5.0}, "angular": {"z": 0.0}})
-    assert safe["linear"]["x"] == 0.5
+    assert safe["linear"]["x"] == 0.22
     assert event.outcome == "clamped"
     assert event.applied is True
 
@@ -34,15 +34,15 @@ def test_middleware_clamps_linear_x_over_limit(safety_config_path):
 def test_middleware_clamps_negative_and_angular(safety_config_path):
     mw = SafetyMiddleware(config_path=safety_config_path)
     safe, event = mw.apply("/cmd_vel", {"linear": {"x": -3.0}, "angular": {"z": 9.0}})
-    assert safe["linear"]["x"] == -0.5
+    assert safe["linear"]["x"] == -0.22
     assert safe["angular"]["z"] == 1.0
     assert event.outcome == "clamped"
 
 
 def test_middleware_within_limit_success_but_applied_true(safety_config_path):
     mw = SafetyMiddleware(config_path=safety_config_path)
-    safe, event = mw.apply("/cmd_vel", {"linear": {"x": 0.3}, "angular": {"z": 0.0}})
-    assert safe["linear"]["x"] == 0.3
+    safe, event = mw.apply("/cmd_vel", {"linear": {"x": 0.2}, "angular": {"z": 0.0}})
+    assert safe["linear"]["x"] == 0.2
     assert event.outcome == "success"
     assert event.applied is True  # layer ran even though nothing changed
 
@@ -51,7 +51,7 @@ def test_middleware_handles_partial_raw_dict(safety_config_path):
     # raw dict with no angular key must not crash and must still clamp linear.x
     mw = SafetyMiddleware(config_path=safety_config_path)
     safe, event = mw.apply("/cmd_vel", {"linear": {"x": 4.0}})
-    assert safe["linear"]["x"] == 0.5
+    assert safe["linear"]["x"] == 0.22
     assert "angular" not in safe
     assert event.outcome == "clamped"
 
@@ -61,6 +61,17 @@ def test_middleware_does_not_mutate_input(safety_config_path):
     original = {"linear": {"x": 5.0}, "angular": {"z": 0.0}}
     mw.apply("/cmd_vel", original)
     assert original["linear"]["x"] == 5.0  # caller's dict untouched
+
+
+def test_middleware_clamps_twist_stamped(safety_config_path):
+    # TurtleBot3 on Jazzy uses geometry_msgs/TwistStamped for /cmd_vel: velocity sits under "twist"
+    mw = SafetyMiddleware(config_path=safety_config_path)
+    msg = {"header": {"frame_id": ""}, "twist": {"linear": {"x": 2.0}, "angular": {"z": 0.0}}}
+    safe, event = mw.apply("/cmd_vel", msg)
+    assert safe["twist"]["linear"]["x"] == 0.22
+    assert safe["header"] == {"frame_id": ""}
+    assert event.outcome == "clamped"
+    assert msg["twist"]["linear"]["x"] == 2.0  # caller's dict untouched
 
 
 # --- SafetyMiddleware: workspace bounds (dormant for cmd_vel demo) ----------
@@ -125,7 +136,17 @@ def test_publish_cmd_vel_clamps_regardless_of_message(tools, fake_client, msg):
     assert result["status"] == "clamped"
     assert result["safety_applied"] is True
     published_msg = fake_client.published[0][2]
-    assert published_msg["linear"]["x"] == 0.5
+    assert published_msg["linear"]["x"] == 0.22
+
+
+def test_publish_twist_stamped_cmd_vel_is_clamped(tools, fake_client):
+    msg = {"header": {"frame_id": ""}, "twist": {"linear": {"x": 2.0}, "angular": {"z": 0.0}}}
+    result = tools["ros_publish_topic"](
+        topic="/cmd_vel", message=msg, msg_type="geometry_msgs/TwistStamped"
+    )
+    _assert_contract(result)
+    assert result["status"] == "clamped"
+    assert fake_client.published[0][2]["twist"]["linear"]["x"] == 0.22
 
 
 # --- Tool-level: confirmation gate (adversarial 5) --------------------------

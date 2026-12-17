@@ -57,7 +57,16 @@ class SafetyMiddleware:
         return self._check_bounds(topic, message)
 
     def _clamp_velocity(self, message: dict) -> tuple[dict, SafetyEvent]:
-        """Clamp linear.x and angular.z to configured limits. Always applied on cmd_vel."""
+        """Clamp linear.x and angular.z to configured limits. Always applied on cmd_vel.
+
+        Handles both geometry_msgs/Twist (velocity at the top level) and
+        geometry_msgs/TwistStamped (velocity nested under ``twist``), which TurtleBot3 uses
+        for /cmd_vel on Jazzy.
+        """
+        twist = message.get("twist")
+        if isinstance(twist, dict):
+            safe_twist, event = self._clamp_velocity(twist)
+            return {**message, "twist": safe_twist}, event
         limits = self.config.get("velocity_limits", {})
         safe = {k: dict(v) if isinstance(v, dict) else v for k, v in message.items()}
         changes: list[str] = []
